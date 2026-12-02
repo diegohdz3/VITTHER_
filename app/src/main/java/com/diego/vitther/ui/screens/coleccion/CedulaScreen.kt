@@ -63,6 +63,9 @@ import coil3.compose.SubcomposeAsyncImage
 import com.diego.vitther.data.local.PiezaEntity
 import com.diego.vitther.domain.*
 import com.diego.vitther.integration.CedulaPdfExporter
+import com.diego.vitther.ui.components.ReflejoCristalVitrina
+import com.diego.vitther.ui.components.efectoVitrina3D
+import com.diego.vitther.ui.components.rememberInclinacionVitrina
 import com.diego.vitther.ui.ColeccionViewModel
 import com.diego.vitther.ui.components.*
 import java.text.NumberFormat
@@ -129,7 +132,7 @@ fun CedulaScreen(
                 motor?.let { m ->
                     val res = m.setLanguage(Locale.forLanguageTag("es-MX"))
                     if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                        m.setLanguage(Locale("es", "ES"))
+                        m.setLanguage(Locale.forLanguageTag("es-ES"))
                     }
                     m.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {}
@@ -386,6 +389,13 @@ fun CedulaScreen(
                     Modifier.clickable { modoContemplar = true }
                 }
 
+                val inclinacion by rememberInclinacionVitrina()
+                val modVitrina3D = if (!modoContemplar) {
+                    Modifier.efectoVitrina3D(inclinacion, intensidadRotacion = 5.5f)
+                } else {
+                    Modifier
+                }
+
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -400,6 +410,7 @@ fun CedulaScreen(
                             translationX = offsetContemplar.x
                             translationY = offsetContemplar.y
                         }
+                        .then(modVitrina3D)
                         .shadow(
                             elevation = 24.dp,
                             shape = RoundedCornerShape(2.dp),
@@ -445,7 +456,7 @@ fun CedulaScreen(
                             PlaceholderMarcoCedula(pieza.nombre, gold)
                         }
 
-                        // Viñeta de galería (.grade) y reflejo diagonal de cristal (.glass)
+                        // Viñeta de galería (.grade) y reflejo de cristal reactivo al giroscopio
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -458,6 +469,11 @@ fun CedulaScreen(
                                         1.0f to Color(0x5005060A)
                                     )
                                 )
+                        )
+                        ReflejoCristalVitrina(
+                            inclinacion = if (modoContemplar) Offset.Zero else inclinacion,
+                            modifier = Modifier.fillMaxSize(),
+                            acento = gold
                         )
                     }
                 }

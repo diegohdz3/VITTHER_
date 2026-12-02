@@ -7,8 +7,13 @@ captures/
 .externalNativeBuild/
 .cxx/
 local.properties
+keystore.properties
+keystore/
+entregables/
 .DS_Store
 *.jks
 *.keystore
+*.p12
+*.apk
+*.aab
 *.hprof
-!VITTHER-v26.2.1.apk

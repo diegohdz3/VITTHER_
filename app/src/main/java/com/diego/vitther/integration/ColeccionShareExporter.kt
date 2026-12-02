@@ -16,6 +16,7 @@ import android.graphics.pdf.PdfDocument
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.util.Base64
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,6 +69,9 @@ import com.diego.vitther.domain.Fechas
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
 
@@ -615,6 +620,199 @@ object ColeccionShareExporter {
         lanzarShareArchivo(context, archivo, "application/pdf", "Exportar catálogo en PDF", datos.titulo)
     }
 
+    fun generarArchivoMuseoWebHtml(
+        context: Context,
+        datos: DatosExposicionCompartible,
+        resolverArchivo: (String?) -> File?
+    ): File {
+        val piezasArray = JSONArray()
+        datos.piezas.forEach { pieza ->
+            val fotoB64 = resolverArchivo(pieza.fotoPath)
+                ?.takeIf { it.exists() }
+                ?.let { file ->
+                    decodificarEscalado(file, 520)?.let { bmp ->
+                        val baos = ByteArrayOutputStream()
+                        try {
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 78, baos)
+                            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                        } finally {
+                            bmp.recycle()
+                        }
+                    }
+                }
+
+            val obj = JSONObject()
+                .put("nombre", pieza.nombre)
+                .put("franquicia", pieza.franquicia)
+                .put("linea", pieza.linea)
+                .put("ubicacion", pieza.ubicacion)
+                .put("procedencia", pieza.procedencia)
+                .put("edicionLimitada", pieza.edicionLimitada)
+                .put("numeroEdicion", pieza.numeroEdicion)
+                .put("notaPersonal", pieza.notaPersonal)
+                .put("fotoBase64", fotoB64)
+            piezasArray.put(obj)
+        }
+
+        val expoJson = JSONObject()
+            .put("tituloExposicion", datos.titulo)
+            .put("propietarioNombre", datos.curador)
+            .put("franquiciaFiltro", datos.franquiciaFiltro)
+            .put("piezas", piezasArray)
+            .toString()
+            .replace("</", "<\\/")
+
+        val html = """
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VITTHER · ${escapeHtml(datos.titulo)}</title>
+  <style>
+    :root { --bg-night:#0b1224; --bg-noir:#0b0a08; --gold:${datos.colorAcentoHex}; --cream:#f2ead8; --muted:#8d8777; --border:#2a2419; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { min-height:100vh; color:var(--cream); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; background:linear-gradient(180deg,var(--bg-night) 0%,#090c14 28%,var(--bg-noir) 62%,#070605 100%); }
+    .shell { max-width:1060px; margin:0 auto; padding:28px 18px 56px; }
+    header { text-align:center; padding-bottom:22px; border-bottom:1px solid rgba(232,201,122,0.24); }
+    .brand { font-size:11px; letter-spacing:0.32em; color:var(--gold); margin-bottom:8px; }
+    h1 { font-family:Georgia,serif; font-weight:500; font-size:clamp(28px,5vw,44px); }
+    .sub { font-family:Georgia,serif; font-style:italic; color:#bdb4a2; margin-top:6px; font-size:17px; }
+    .badge { display:inline-block; margin-top:12px; font-size:10px; letter-spacing:0.16em; padding:4px 12px; border-radius:999px; border:1px solid rgba(232,201,122,0.4); color:var(--gold); }
+    .toolbar { margin:20px 0; display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center; }
+    .pills { display:flex; gap:8px; flex-wrap:wrap; }
+    .pill { padding:6px 13px; border-radius:999px; border:1px solid var(--border); background:#12100d; color:var(--muted); font-size:12px; cursor:pointer; }
+    .pill.active { color:var(--gold); border-color:var(--gold); background:#211c12; }
+    input { padding:9px 14px; border-radius:999px; border:1px solid var(--border); background:#0b0d14; color:var(--cream); font-size:13px; outline:none; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(205px,1fr)); gap:18px; }
+    .nicho { background:linear-gradient(180deg,#121520 0%,#0d0c09 100%); border:1px solid rgba(232,201,122,0.34); border-radius:120px 120px 16px 16px; padding:11px 11px 15px; cursor:pointer; }
+    .frame { aspect-ratio:3/4; border-radius:112px 112px 10px 10px; overflow:hidden; background:#0b0d14; border:1px solid rgba(232,201,122,0.22); display:flex; align-items:center; justify-content:center; }
+    .frame img { width:100%; height:100%; object-fit:cover; }
+    .mono { font-family:Georgia,serif; font-size:52px; color:var(--gold); opacity:0.8; }
+    .meta { text-align:center; padding:10px 4px 2px; }
+    .franq { font-size:10px; letter-spacing:0.18em; color:var(--gold); text-transform:uppercase; }
+    .title { font-family:Georgia,serif; font-size:19px; margin-top:4px; }
+    .line { font-size:11.5px; color:var(--muted); margin-top:3px; }
+    .backdrop { position:fixed; inset:0; background:rgba(5,6,10,0.88); display:none; align-items:center; justify-content:center; padding:18px; z-index:20; }
+    .backdrop.open { display:flex; }
+    .modal { width:100%; max-width:520px; max-height:90vh; overflow-y:auto; background:#12100d; border:1px solid var(--gold); border-radius:20px; padding:22px; position:relative; }
+    .close { position:absolute; top:12px; right:14px; width:32px; height:32px; border-radius:50%; border:1px solid var(--border); background:#1a1610; color:var(--cream); cursor:pointer; }
+    .m-img { width:100%; max-height:320px; object-fit:contain; border-radius:10px; background:#0a0b10; margin-bottom:14px; }
+    .quote { margin-top:12px; padding:10px 12px; border-left:2px solid var(--gold); background:rgba(232,201,122,0.06); font-family:Georgia,serif; font-style:italic; font-size:16px; }
+    .audio { margin-top:14px; width:100%; padding:10px; border-radius:999px; border:1px solid var(--gold); background:#1d180e; color:var(--gold); cursor:pointer; font-size:13px; }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div class="brand">VITTHER · MUSEO WEB INTERACTIVO</div>
+      <h1 id="t"></h1>
+      <p class="sub" id="s"></p>
+      <span class="badge">SOLO LECTURA</span>
+    </header>
+    <div class="toolbar">
+      <div class="pills" id="pills"></div>
+      <input id="q" type="text" placeholder="Buscar figura..." />
+    </div>
+    <div class="grid" id="grid"></div>
+  </main>
+  <div class="backdrop" id="mb">
+    <div class="modal">
+      <button class="close" id="mc">✕</button>
+      <img class="m-img" id="mi" alt="" style="display:none;" />
+      <div class="franq" id="mf"></div>
+      <h2 id="mt" style="font-family:Georgia,serif;font-size:26px;font-weight:500;margin-top:4px;"></h2>
+      <div class="line" id="mm"></div>
+      <div class="quote" id="mq" style="display:none;"></div>
+      <button class="audio" id="ab">🎧 Escuchar audioguía</button>
+    </div>
+  </div>
+  <script>
+    const EXPO = $expoJson;
+    let room = "Todas";
+    let sel = null;
+    document.getElementById("t").textContent = EXPO.tituloExposicion;
+    document.getElementById("s").textContent = "Curador: " + EXPO.propietarioNombre + " · " + EXPO.piezas.length + " piezas";
+    const rooms = ["Todas", ...Array.from(new Set(EXPO.piezas.map(p => p.franquicia).filter(Boolean))).sort()];
+    function drawPills() {
+      const box = document.getElementById("pills"); box.innerHTML = "";
+      rooms.forEach(r => {
+        const b = document.createElement("button");
+        b.className = "pill" + (room === r ? " active" : "");
+        b.textContent = r;
+        b.onclick = () => { room = r; drawPills(); drawGrid(); };
+        box.appendChild(b);
+      });
+    }
+    function drawGrid() {
+      const g = document.getElementById("grid"); g.innerHTML = "";
+      const txt = (document.getElementById("q").value || "").toLowerCase();
+      EXPO.piezas.filter(p => (room === "Todas" || p.franquicia === room) && (!txt || (p.nombre || "").toLowerCase().includes(txt) || (p.franquicia || "").toLowerCase().includes(txt))).forEach(p => {
+        const c = document.createElement("div"); c.className = "nicho";
+        c.onclick = () => {
+          sel = p; window.speechSynthesis?.cancel();
+          const img = document.getElementById("mi");
+          if (p.fotoBase64) { img.src = "data:image/jpeg;base64," + p.fotoBase64; img.style.display = "block"; } else { img.style.display = "none"; }
+          document.getElementById("mf").textContent = p.franquicia || "";
+          document.getElementById("mt").textContent = p.nombre || "";
+          document.getElementById("mm").textContent = [p.linea, p.ubicacion, p.procedencia].filter(Boolean).join(" · ");
+          const mq = document.getElementById("mq");
+          if (p.notaPersonal) { mq.textContent = "“" + p.notaPersonal + "”"; mq.style.display = "block"; } else { mq.style.display = "none"; }
+          document.getElementById("mb").classList.add("open");
+        };
+        const f = document.createElement("div"); f.className = "frame";
+        if (p.fotoBase64) { const im = document.createElement("img"); im.src = "data:image/jpeg;base64," + p.fotoBase64; f.appendChild(im); }
+        else { const m = document.createElement("div"); m.className = "mono"; m.textContent = (p.nombre || "V").slice(0,1).toUpperCase(); f.appendChild(m); }
+        const mt = document.createElement("div"); mt.className = "meta";
+        mt.innerHTML = "<div class='franq'></div><div class='title'></div><div class='line'></div>";
+        mt.children[0].textContent = p.franquicia || "";
+        mt.children[1].textContent = p.nombre || "";
+        mt.children[2].textContent = [p.linea, p.edicionLimitada ? "Ed. Limitada" : null].filter(Boolean).join(" · ");
+        c.appendChild(f); c.appendChild(mt); g.appendChild(c);
+      });
+    }
+    document.getElementById("mc").onclick = () => { window.speechSynthesis?.cancel(); document.getElementById("mb").classList.remove("open"); };
+    document.getElementById("mb").onclick = (e) => { if (e.target.id === "mb") { window.speechSynthesis?.cancel(); document.getElementById("mb").classList.remove("open"); } };
+    document.getElementById("ab").onclick = () => {
+      if (!sel || !("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance([sel.nombre, sel.franquicia, sel.linea, sel.notaPersonal].filter(Boolean).join(". "));
+      u.lang = "es-MX"; window.speechSynthesis.speak(u);
+    };
+    document.getElementById("q").oninput = drawGrid;
+    drawPills(); drawGrid();
+  </script>
+</body>
+</html>
+        """.trimIndent()
+
+        val carpeta = File(context.cacheDir, "camara").apply { mkdirs() }
+        val htmlFile = File(carpeta, "Museo_Web_VITTHER_${System.currentTimeMillis()}.html")
+        htmlFile.writeText(html, Charsets.UTF_8)
+        return htmlFile
+    }
+
+    fun compartirComoMuseoWebHtml(
+        context: Context,
+        datos: DatosExposicionCompartible,
+        resolverArchivo: (String?) -> File?
+    ) {
+        val archivo = generarArchivoMuseoWebHtml(context, datos, resolverArchivo)
+        lanzarShareArchivo(
+            context,
+            archivo,
+            "text/html",
+            "Compartir Museo Web Interactivo (.html)",
+            datos.titulo
+        )
+    }
+
+    private fun escapeHtml(raw: String): String =
+        raw.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+
     fun lanzarShareArchivo(
         context: Context,
         archivo: File,
@@ -718,6 +916,32 @@ fun CompartirExposicionSheet(
                     Text("Preparando exposición…", color = gold, fontSize = 13.sp)
                 }
             } else {
+                val lanzarExportacion: (
+                    mimeType: String,
+                    chooserTitle: String,
+                    generar: () -> File
+                ) -> Unit = { mimeType, chooserTitle, generar ->
+                    scope.launch {
+                        generando = true
+                        val archivo = withContext(Dispatchers.IO) {
+                            runCatching { generar() }.getOrNull()
+                        }
+                        generando = false
+                        if (archivo != null) {
+                            onDismiss()
+                            runCatching {
+                                ColeccionShareExporter.lanzarShareArchivo(
+                                    context,
+                                    archivo,
+                                    mimeType,
+                                    chooserTitle,
+                                    datos.titulo
+                                )
+                            }
+                        }
+                    }
+                }
+
                 OpcionFormatoCompartir(
                     icono = Icons.Outlined.Image,
                     titulo = "Compartir como Imagen / Póster HD",
@@ -726,26 +950,8 @@ fun CompartirExposicionSheet(
                     cream = cream,
                     muted = muted,
                     onClick = {
-                        scope.launch {
-                            generando = true
-                            val archivo = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    ColeccionShareExporter.generarArchivoImagenPoster(context, datos, resolverArchivo)
-                                }.getOrNull()
-                            }
-                            generando = false
-                            if (archivo != null) {
-                                onDismiss()
-                                runCatching {
-                                    ColeccionShareExporter.lanzarShareArchivo(
-                                        context,
-                                        archivo,
-                                        "image/jpeg",
-                                        "Compartir póster HD",
-                                        datos.titulo
-                                    )
-                                }
-                            }
+                        lanzarExportacion("image/jpeg", "Compartir póster HD") {
+                            ColeccionShareExporter.generarArchivoImagenPoster(context, datos, resolverArchivo)
                         }
                     }
                 )
@@ -760,26 +966,24 @@ fun CompartirExposicionSheet(
                     cream = cream,
                     muted = muted,
                     onClick = {
-                        scope.launch {
-                            generando = true
-                            val archivo = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    ColeccionShareExporter.generarArchivoCatalogoPdf(context, datos, resolverArchivo)
-                                }.getOrNull()
-                            }
-                            generando = false
-                            if (archivo != null) {
-                                onDismiss()
-                                runCatching {
-                                    ColeccionShareExporter.lanzarShareArchivo(
-                                        context,
-                                        archivo,
-                                        "application/pdf",
-                                        "Exportar catálogo en PDF",
-                                        datos.titulo
-                                    )
-                                }
-                            }
+                        lanzarExportacion("application/pdf", "Exportar catálogo en PDF") {
+                            ColeccionShareExporter.generarArchivoCatalogoPdf(context, datos, resolverArchivo)
+                        }
+                    }
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                OpcionFormatoCompartir(
+                    icono = Icons.Outlined.Language,
+                    titulo = "Museo Web Interactivo (.html)",
+                    subtitulo = "Archivo web navegable en Chrome o Safari sin instalar la app",
+                    gold = gold,
+                    cream = cream,
+                    muted = muted,
+                    onClick = {
+                        lanzarExportacion("text/html", "Compartir Museo Web Interactivo") {
+                            ColeccionShareExporter.generarArchivoMuseoWebHtml(context, datos, resolverArchivo)
                         }
                     }
                 )
@@ -789,7 +993,7 @@ fun CompartirExposicionSheet(
                 OpcionFormatoCompartir(
                     icono = Icons.Outlined.Share,
                     titulo = "Enviar Link / Código Interactivo VITTHER",
-                    subtitulo = "Para recorrerla en vivo dentro de la app en solo lectura",
+                    subtitulo = "Para recorrerla en la web o dentro de VITTHER en solo lectura",
                     gold = gold,
                     cream = cream,
                     muted = muted,

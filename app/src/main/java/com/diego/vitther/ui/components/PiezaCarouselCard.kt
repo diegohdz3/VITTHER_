@@ -54,7 +54,8 @@ fun PiezaCarouselCard(
     nombre: String,
     enabled: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    inclinacion: Offset = Offset.Zero
 ) {
     val fondo = Color(0xFF0D0F16)
     val descripcion = stringResource(R.string.home_foto, nombre)
@@ -95,6 +96,11 @@ fun PiezaCarouselCard(
                             1f to fondo.copy(alpha = .78f)
                         )
                     )
+            )
+            // Reflejo de cristal dinámico reactivo al giroscopio
+            ReflejoCristalVitrina(
+                inclinacion = inclinacion,
+                modifier = Modifier.fillMaxSize()
             )
             // Marco interior arqueado dorado (inset 7.dp como en el prototipo Louvre)
             Box(

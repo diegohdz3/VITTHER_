@@ -49,12 +49,14 @@ import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -79,6 +81,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -88,6 +91,7 @@ import androidx.compose.ui.zIndex
 import coil3.compose.SubcomposeAsyncImage
 import com.diego.vitther.VittherApp
 import com.diego.vitther.data.notifications.revisarAvisos
+import com.diego.vitther.data.remote.api.CuradorIaPrefs
 import com.diego.vitther.ui.components.NotaCuratorialPrimerIngreso
 import com.diego.vitther.ui.components.reiniciarOnboardingModulos
 import com.diego.vitther.ui.screens.coleccion.ToggleMuseo
@@ -170,6 +174,8 @@ fun ProfileScreen(
     var mostrarSheetGuia by rememberSaveable { mutableStateOf(false) }
     var mostrarSheetPrivacidad by rememberSaveable { mutableStateOf(false) }
     var mostrarVisitarSheet by rememberSaveable { mutableStateOf(false) }
+    var mostrarDialogIa by rememberSaveable { mutableStateOf(false) }
+    var iaActiva by remember { mutableStateOf(CuradorIaPrefs.tieneApiKey(context)) }
     var toastMsg by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(estadoFirebase) {
@@ -616,6 +622,22 @@ fun ProfileScreen(
                         }
                     )
                 }
+
+                DivisorVitrinaPerfil()
+                FilaVitrinaPerfil(
+                    icono = Icons.Outlined.AutoAwesome,
+                    titulo = "Curador IA (Gemini Vision)",
+                    subtitulo = if (iaActiva) "Escáner con cámara activo" else "Configurar clave API",
+                    onClick = { mostrarDialogIa = true },
+                    trailing = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = Color(0xFF6B6358),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                )
             }
 
             // Sección 2: AVISOS (.sec + .plq + .vt)
@@ -694,7 +716,7 @@ fun ProfileScreen(
                 FilaVitrinaPerfil(
                     icono = Icons.AutoMirrored.Outlined.HelpOutline,
                     titulo = "Ayuda y soporte",
-                    subtitulo = "Guía del curador · v26.2.1",
+                    subtitulo = "Guía del curador · v26.3.0",
                     onClick = { mostrarSheetGuia = true },
                     trailing = {
                         Icon(
@@ -784,6 +806,70 @@ fun ProfileScreen(
                 )
             }
         }
+    }
+
+    if (mostrarDialogIa) {
+        var claveIaTemp by remember { mutableStateOf(CuradorIaPrefs.obtenerApiKey(context).orEmpty()) }
+        val uriHandler = LocalUriHandler.current
+        AlertDialog(
+            onDismissRequest = { mostrarDialogIa = false },
+            containerColor = Color(0xFF14110C),
+            titleContentColor = TextPrimary,
+            textContentColor = TextPrimary,
+            title = {
+                Text("Curador IA (Gemini Vision)", fontFamily = VitherSerif)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Identifica figuras desde tu cámara, sugiere fabricante, edición limitada, valor estimado y reseña curatorial.",
+                        fontSize = 12.5.sp,
+                        color = Color(0xFFA79E8F)
+                    )
+                    OutlinedTextField(
+                        value = claveIaTemp,
+                        onValueChange = { claveIaTemp = it },
+                        singleLine = true,
+                        label = { Text("Clave API Gemini") },
+                        placeholder = { Text("AIza...") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedBorderColor = AccentGold,
+                            unfocusedBorderColor = Color(0xFF2D2619),
+                            focusedLabelColor = AccentGold,
+                            unfocusedLabelColor = Color(0xFF7A7267)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "Obtener clave gratuita en Google AI Studio ↗",
+                        color = AccentGold,
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable {
+                            runCatching { uriHandler.openUri("https://aistudio.google.com/apikey") }
+                        }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        CuradorIaPrefs.guardarApiKey(context, claveIaTemp)
+                        iaActiva = CuradorIaPrefs.tieneApiKey(context)
+                        mostrarDialogIa = false
+                        toastMsg = if (iaActiva) "Curador IA activado" else "Clave de Curador IA borrada"
+                    }
+                ) {
+                    Text("Guardar", color = AccentGold, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { mostrarDialogIa = false }) {
+                    Text("Cerrar", color = Color(0xFF8A8073))
+                }
+            }
+        )
     }
 
     // Bottom sheet "Retrato del curador" (#sh)
@@ -1238,15 +1324,15 @@ fun ProfileScreen(
     // Bottom sheet "Guía del curador"
     if (mostrarSheetGuia) {
         SheetInformativoPerfil(
-            etiqueta = "GUÍA DEL CURADOR · v26.2.1",
-            titulo = "Los 5 pabellones de VITTHER",
+            etiqueta = "GUÍA DEL CURADOR · v26.3.0",
+            titulo = "Los pabellones de VITTHER",
             bloques = listOf(
-                "Inicio Louvre 3D" to "Carrusel de piezas destacadas con iluminación nocturna. Desliza las vitrinas o toca cualquier nicho para abrir su Cédula.",
-                "Cédulas, Zoom y PDF" to "Visualiza cada figura en alta resolución con zoom táctil (Modo Contemplar), escucha su historia narrada o expórtala en PDF oficial.",
-                "Salas Compartibles" to "Comparte tu colección completa o una sala específica (Naruto, Star Wars, etc.) mediante código o link de solo lectura.",
-                "Cápsulas del Tiempo" to "Sella notas para el futuro en cada pieza. Al cumplirse la fecha recibirás un aviso automático mediante WorkManager.",
-                "Historia y Audioguía" to "Recorre tus piezas por épocas o franquicias con reproductor automático de voz (Text-to-Speech).",
-                "Cuenta Google y VITTHER Cloud" to "Respalda tu colección completa con fotografías en la nube vinculada a tu cuenta y restáurala en cualquier dispositivo."
+                "Inicio Louvre 3D y Modo Exhibición" to "Carrusel de piezas destacadas con perspectiva 3D reactiva al giroscopio y Modo Exhibición ambiental a pantalla completa.",
+                "Estantes Reales y Cava" to "Alterna entre Salas de Museo, Bodega tipo cava de vinos y el Mapa de Estantes Reales para ubicar físicamente cada figura.",
+                "Curador IA con Cámara" to "Escanea una figura o su caja con Gemini Vision o catálogo Jikan para rellenar nombre, línea, edición, valor y reseña curatorial.",
+                "Cédulas, Zoom y PDF" to "Visualiza cada figura en alta resolución con Modo Contemplar, escucha su historia narrada o expórtala en PDF certificado.",
+                "Recorridos y Exportación Multi-Formato" to "Crea recorridos guiados con voz y compártelos en Póster HD, Catálogo PDF, Museo Web Interactivo (.html) o Link de solo lectura.",
+                "Cuenta Google y VITTHER Cloud" to "Respalda tu colección completa con fotografías en Firebase Realtime Database y restáurala en cualquier dispositivo."
             ),
             accionExtra = {
                 Spacer(modifier = Modifier.height(14.dp))

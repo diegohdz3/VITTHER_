@@ -67,7 +67,7 @@ class CatalogoRemotoRepository(
         val ahora = System.currentTimeMillis()
         val payload = RespaldoFirebaseDto(
             coleccionista = coleccionista,
-            versionApp = "26.2.1",
+            versionApp = "26.3.0",
             actualizadoEn = ahora,
             totalPiezas = piezas.size,
             totalCapsulas = capsulas.size,

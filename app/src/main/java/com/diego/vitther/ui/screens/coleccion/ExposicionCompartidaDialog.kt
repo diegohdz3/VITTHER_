@@ -103,7 +103,7 @@ fun ExposicionCompartidaDialog(
                 motor?.let { m ->
                     val res = m.setLanguage(Locale.forLanguageTag("es-MX"))
                     if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                        m.setLanguage(Locale("es", "ES"))
+                        m.setLanguage(Locale.forLanguageTag("es-ES"))
                     }
                     m.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {}

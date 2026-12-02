@@ -323,7 +323,7 @@ object CedulaPdfExporter {
                 color = Color.parseColor("#8D8777")
                 textSize = 8.5f
             }
-            canvas.drawText("ARCHIVO CERTIFICADO VITTHER · v26.2.1", matrixLeft + 38f, matrixTop + 11f, footerTitlePaint)
+            canvas.drawText("ARCHIVO CERTIFICADO VITTHER · v26.3.0", matrixLeft + 38f, matrixTop + 11f, footerTitlePaint)
             canvas.drawText(
                 "REG-${pieza.id.toString().padStart(4, '0')} · ${Fechas.formatearCorto(System.currentTimeMillis())}",
                 matrixLeft + 38f,

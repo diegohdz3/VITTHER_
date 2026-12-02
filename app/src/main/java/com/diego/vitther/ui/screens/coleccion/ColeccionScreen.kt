@@ -72,13 +72,18 @@ fun ColeccionScreen(
     onCompartirSala: (String?) -> Unit = {},
     onAbrirExposicion: (String) -> Unit = {}
 ) {
-    var bodega by rememberSaveable(categoria) {
+    var modoColeccion by rememberSaveable(categoria) {
         val deCategoria = piezas.filter { categoria == null || it.franquicia == categoria }
         mutableStateOf(
-            categoria != null && deCategoria.isNotEmpty() &&
-                deCategoria.all { it.estado == EstadoPieza.BODEGA }
+            if (categoria != null && deCategoria.isNotEmpty() && deCategoria.all { it.estado == EstadoPieza.BODEGA }) {
+                "bodega"
+            } else {
+                "museo"
+            }
         )
     }
+    val bodega = modoColeccion == "bodega"
+    val enEstantes = modoColeccion == "estantes"
     var busqueda by rememberSaveable { mutableStateOf("") }
     var mostrarBusqueda by rememberSaveable { mutableStateOf(false) }
     var franquiciaSeleccionada by rememberSaveable(categoria) { mutableStateOf(categoria) }
@@ -138,26 +143,28 @@ fun ColeccionScreen(
     Scaffold(
         containerColor = pageBg,
         floatingActionButton = {
-            Surface(
-                onClick = {
-                    val salaActual = franquiciaSeleccionada
-                    if (salaActual != null) agregarEnSala(salaActual) else agregar()
-                },
-                modifier = Modifier
-                    .size(54.dp)
-                    .semantics { contentDescription = "Agregar pieza" },
-                shape = CircleShape,
-                color = gold,
-                contentColor = Color(0xFF1A1405),
-                shadowElevation = 10.dp
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "+",
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Light,
-                        color = Color(0xFF1A1405)
-                    )
+            if (!enEstantes) {
+                Surface(
+                    onClick = {
+                        val salaActual = franquiciaSeleccionada
+                        if (salaActual != null) agregarEnSala(salaActual) else agregar()
+                    },
+                    modifier = Modifier
+                        .size(54.dp)
+                        .semantics { contentDescription = "Agregar pieza" },
+                    shape = CircleShape,
+                    color = gold,
+                    contentColor = Color(0xFF1A1405),
+                    shadowElevation = 10.dp
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "+",
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Light,
+                            color = Color(0xFF1A1405)
+                        )
+                    }
                 }
             }
         },
@@ -267,7 +274,7 @@ fun ColeccionScreen(
                                 )
                             }
                         }
-                        if (!bodega) {
+                        if (!bodega && !enEstantes) {
                             IconButton(
                                 onClick = { mostrarSheetVista = true },
                                 modifier = Modifier
@@ -312,7 +319,7 @@ fun ColeccionScreen(
                     }
                 }
 
-                // 2. PESTAÑAS SEGMENTADAS (.seg): Museo | Bodega
+                // 2. PESTAÑAS SEGMENTADAS (.seg): Museo | Bodega | Estantes
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -322,18 +329,26 @@ fun ColeccionScreen(
                 ) {
                     TabModoColeccion(
                         texto = "Museo",
-                        activo = !bodega,
+                        activo = modoColeccion == "museo",
                         gold = gold,
                         lineColor = lineBorder,
-                        onClick = { bodega = false },
+                        onClick = { modoColeccion = "museo" },
                         modifier = Modifier.weight(1f)
                     )
                     TabModoColeccion(
                         texto = "Bodega",
-                        activo = bodega,
+                        activo = modoColeccion == "bodega",
                         gold = gold,
                         lineColor = lineBorder,
-                        onClick = { bodega = true },
+                        onClick = { modoColeccion = "bodega" },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TabModoColeccion(
+                        texto = "Estantes",
+                        activo = modoColeccion == "estantes",
+                        gold = gold,
+                        lineColor = lineBorder,
+                        onClick = { modoColeccion = "estantes" },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -343,14 +358,14 @@ fun ColeccionScreen(
                     titulo = "Tu colección por salas",
                     descripcion = "Organiza tus figuras por franquicia o compártelas en vitrina virtual:",
                     puntos = listOf(
-                        "Alterna entre Museo (exhibición) y Bodega (resguardo).",
+                        "Alterna entre Museo (exhibición), Bodega (resguardo) y Estantes (mapa real).",
                         "Toca Compartir en cualquier sala (ej. Naruto, Star Wars) para enviar un link de solo lectura a tus amigos.",
                         "Usa el ícono de brújula arriba para explorar la colección compartida de otro curador."
                     )
                 )
 
                 // 3. BARRA DE BÚSQUEDA DESPLEGABLE (.search)
-                AnimatedVisibility(visible = mostrarBusqueda || busqueda.isNotBlank()) {
+                AnimatedVisibility(visible = !enEstantes && (mostrarBusqueda || busqueda.isNotBlank())) {
                     OutlinedTextField(
                         value = busqueda,
                         onValueChange = { busqueda = it },
@@ -369,24 +384,40 @@ fun ColeccionScreen(
                     )
                 }
 
-                // 4. CONTENIDO: SALAS DE MUSEO O CAVA DE VINOS (BODEGA)
+                // 4. CONTENIDO: SALAS DE MUSEO, CAVA DE VINOS (BODEGA) O MAPA DE ESTANTES REALES
                 AnimatedContent(
-                    targetState = bodega to visibles.isEmpty(),
+                    targetState = modoColeccion to visibles.isEmpty(),
                     transitionSpec = {
-                        val haciaBodega = targetState.first && !initialState.first
-                        val haciaMuseo = !targetState.first && initialState.first
+                        fun indiceTab(m: String) = when (m) {
+                            "museo" -> 0
+                            "bodega" -> 1
+                            else -> 2
+                        }
+                        val ordIni = indiceTab(initialState.first)
+                        val ordFin = indiceTab(targetState.first)
                         when {
-                            haciaBodega -> (slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(260)))
+                            ordFin > ordIni -> (slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(260)))
                                 .togetherWith(slideOutHorizontally(tween(240)) { -it / 5 } + fadeOut(tween(200)))
-                            haciaMuseo -> (slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it / 5 } + fadeIn(tween(260)))
+                            ordFin < ordIni -> (slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it / 5 } + fadeIn(tween(260)))
                                 .togetherWith(slideOutHorizontally(tween(240)) { it / 5 } + fadeOut(tween(200)))
                             else -> fadeIn(tween(240)).togetherWith(fadeOut(tween(180)))
                         }
                     },
                     label = "transicionModoColeccion",
                     modifier = Modifier.weight(1f)
-                ) { (enBodega, estaVacio) ->
-                    if (estaVacio) {
+                ) { (modoAnim, estaVacio) ->
+                    val enBodega = modoAnim == "bodega"
+                    if (modoAnim == "estantes") {
+                        MapaEstantesView(
+                            piezas = piezas,
+                            resolverArchivo = vm::archivo,
+                            onAbrirPieza = abrir,
+                            onAsignarUbicacion = { piezaId, nuevaUbicacion ->
+                                vm.actualizarUbicacion(piezaId, nuevaUbicacion)
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (estaVacio) {
                         val titulo = when {
                             busqueda.isNotBlank() -> "Ninguna pieza coincide"
                             enBodega -> "Tu bodega está vacía"

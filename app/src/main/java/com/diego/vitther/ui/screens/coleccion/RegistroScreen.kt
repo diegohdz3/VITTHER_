@@ -10,8 +10,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -32,6 +36,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,6 +60,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -69,10 +78,13 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.diego.vitther.data.local.PiezaEntity
+import com.diego.vitther.data.remote.api.CuradorIaPrefs
+import com.diego.vitther.data.remote.api.SugerenciaCuradorIa
 import com.diego.vitther.domain.*
 import com.diego.vitther.ui.ColeccionViewModel
 import com.diego.vitther.ui.components.FotoPieza
 import com.diego.vitther.ui.components.rememberPaletaPieza
+import kotlinx.coroutines.launch
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -129,6 +141,12 @@ fun RegistroScreen(
     val buscandoApi by vm.buscandoApi.collectAsStateWithLifecycle()
 
     val contexto = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var escaneandoIa by remember { mutableStateOf(false) }
+    var resultadoIa by remember { mutableStateOf<SugerenciaCuradorIa?>(null) }
+    var errorIa by remember { mutableStateOf<String?>(null) }
+    var mostrarSheetIa by rememberSaveable { mutableStateOf(false) }
+    var requiereConfigIa by remember { mutableStateOf(false) }
     val errores = validarPieza(nombre, franquicia, fecha)
     val modificado = nombre != (pieza?.nombre ?: "") || franquicia != (pieza?.franquicia ?: "") ||
         linea != (pieza?.linea ?: "") || edicionLimitada != (pieza?.edicionLimitada ?: false) ||
@@ -488,6 +506,59 @@ fun RegistroScreen(
                                         }
                                     }
                                 }
+
+                                // Efecto láser dorado al analizar con Curador IA
+                                if (escaneandoIa) {
+                                    val scanTrans = rememberInfiniteTransition(label = "scanLaser")
+                                    val scanY by scanTrans.animateFloat(
+                                        initialValue = 0.08f,
+                                        targetValue = 0.92f,
+                                        animationSpec = infiniteRepeatable(
+                                            animation = tween(1050, easing = FastOutSlowInEasing),
+                                            repeatMode = RepeatMode.Reverse
+                                        ),
+                                        label = "scanY"
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color(0x6606080D))
+                                    ) {
+                                        Canvas(Modifier.fillMaxSize()) {
+                                            val y = size.height * scanY
+                                            drawLine(
+                                                brush = Brush.horizontalGradient(
+                                                    listOf(Color.Transparent, gold, Color.Transparent)
+                                                ),
+                                                start = Offset(0f, y),
+                                                end = Offset(size.width, y),
+                                                strokeWidth = 2.5.dp.toPx()
+                                            )
+                                            drawRect(
+                                                brush = Brush.verticalGradient(
+                                                    listOf(Color.Transparent, gold.copy(alpha = 0.18f), Color.Transparent),
+                                                    startY = (y - 24.dp.toPx()).coerceAtLeast(0f),
+                                                    endY = (y + 24.dp.toPx()).coerceAtMost(size.height)
+                                                ),
+                                                topLeft = Offset(0f, (y - 24.dp.toPx()).coerceAtLeast(0f)),
+                                                size = Size(size.width, 48.dp.toPx())
+                                            )
+                                        }
+                                        Text(
+                                            text = "CURADOR IA · ANALIZANDO",
+                                            fontSize = 9.sp,
+                                            letterSpacing = 1.8.sp,
+                                            color = gold,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(bottom = 12.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(Color(0xDD0B0D14))
+                                                .border(1.dp, gold.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -538,6 +609,59 @@ fun RegistroScreen(
                         }
                     }
                 }
+
+                // Píldora del Curador IA con Cámara debajo del nicho
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xFF141722))
+                        .border(1.dp, Color(0xFF5A4A22), RoundedCornerShape(999.dp))
+                        .clickable(enabled = !ocupado && !escaneandoIa) {
+                            if (archivoFoto == null) {
+                                resultadoIa = null
+                                errorIa = null
+                                requiereConfigIa = !CuradorIaPrefs.tieneApiKey(contexto)
+                                mostrarSheetIa = true
+                            } else {
+                                scope.launch {
+                                    escaneandoIa = true
+                                    errorIa = null
+                                    vm.analizarFotoConCuradorIa(contexto, archivoFoto, nombre.takeIf { it.isNotBlank() })
+                                        .onSuccess { sug ->
+                                            resultadoIa = sug
+                                            requiereConfigIa = false
+                                            mostrarSheetIa = true
+                                        }
+                                        .onFailure { err ->
+                                            resultadoIa = null
+                                            requiereConfigIa = err.message == "SIN_API_KEY"
+                                            errorIa = if (err.message == "SIN_API_KEY") null
+                                            else (err.message ?: "No se pudo analizar la fotografía.")
+                                            mostrarSheetIa = true
+                                        }
+                                    escaneandoIa = false
+                                }
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = gold,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = if (escaneandoIa) "Analizando figura..." else "Escanear con Curador IA",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = gold
+                    )
+                }
+
+                Spacer(Modifier.height(6.dp))
 
                 errorCamara?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
@@ -1215,6 +1339,303 @@ fun RegistroScreen(
             dismissButton = { TextButton(onClick = { calendario = false }) { Text("Cancelar") } }
         ) {
             DatePicker(state = estado)
+        }
+    }
+
+    if (mostrarSheetIa) {
+        val archivoFotoIa = remember(foto) { vm.archivo(foto) }
+        CuradorIaSheet(
+            tieneFoto = archivoFotoIa != null,
+            escaneando = escaneandoIa,
+            sugerencia = resultadoIa,
+            errorMensaje = errorIa,
+            requiereClaveInicial = requiereConfigIa,
+            gold = gold,
+            muted = muted,
+            onAbrirSelectorFoto = {
+                mostrarSheetIa = false
+                mostrarSheetFoto = true
+            },
+            onReintentarCon = { pista, nuevaClave ->
+                if (!nuevaClave.isNullOrBlank()) {
+                    CuradorIaPrefs.guardarApiKey(contexto, nuevaClave)
+                }
+                val objetivoFile = archivoFotoIa ?: File(contexto.cacheDir, "_sin_foto.jpg")
+                scope.launch {
+                    escaneandoIa = true
+                    errorIa = null
+                    vm.analizarFotoConCuradorIa(contexto, objetivoFile, pista.ifBlank { null })
+                        .onSuccess { sug ->
+                            resultadoIa = sug
+                            requiereConfigIa = false
+                        }
+                        .onFailure { err ->
+                            resultadoIa = null
+                            requiereConfigIa = err.message == "SIN_API_KEY"
+                            errorIa = if (err.message == "SIN_API_KEY") {
+                                "Agrega tu clave de Gemini Vision o escribe una pista de personaje para buscar en el catálogo."
+                            } else {
+                                err.message ?: "No se pudo completar el análisis."
+                            }
+                        }
+                    escaneandoIa = false
+                }
+            },
+            onAplicar = { sug ->
+                nombre = sug.nombre
+                if (sug.franquicia.isNotBlank()) {
+                    franquicia = sug.franquicia
+                    if (salasExtra.none { it.equals(sug.franquicia, ignoreCase = true) }) {
+                        salasExtra = salasExtra + sug.franquicia
+                    }
+                }
+                sug.linea?.takeIf { it.isNotBlank() }?.let { linea = it }
+                edicionLimitada = sug.edicionLimitada
+                sug.valorEstimadoMxn?.takeIf { it > 0 }?.let { valorPesos = it.toString() }
+                if (sug.notaCuratorial.isNotBlank()) {
+                    nota = sug.notaCuratorial
+                }
+                mostrarSheetIa = false
+            },
+            onDismiss = { mostrarSheetIa = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CuradorIaSheet(
+    tieneFoto: Boolean,
+    escaneando: Boolean,
+    sugerencia: SugerenciaCuradorIa?,
+    errorMensaje: String?,
+    requiereClaveInicial: Boolean,
+    gold: Color,
+    muted: Color,
+    onAbrirSelectorFoto: () -> Unit,
+    onReintentarCon: (pista: String, nuevaClave: String?) -> Unit,
+    onAplicar: (SugerenciaCuradorIa) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val cream = Color(0xFFF2EAD8)
+    var pista by remember { mutableStateOf("") }
+    var mostrarCampoClave by remember { mutableStateOf(requiereClaveInicial) }
+    var claveInput by remember { mutableStateOf(CuradorIaPrefs.obtenerApiKey(context).orEmpty()) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF14161C),
+        contentColor = cream
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "CURADOR IA · VITTHER",
+                        fontSize = 10.sp,
+                        letterSpacing = 2.2.sp,
+                        color = gold
+                    )
+                    Text(
+                        text = "Identificación automática",
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 23.sp,
+                        color = cream
+                    )
+                }
+                TextButton(onClick = { mostrarCampoClave = !mostrarCampoClave }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Key,
+                        contentDescription = null,
+                        tint = gold,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (CuradorIaPrefs.tieneApiKey(context)) "Clave OK" else "Clave IA",
+                        color = gold,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            if (sugerencia != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF0E1016))
+                        .border(1.dp, Color(0xFF5A4A22), RoundedCornerShape(14.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${sugerencia.fuente} · Confianza ${sugerencia.confianza}",
+                            fontSize = 10.sp,
+                            letterSpacing = 1.1.sp,
+                            color = gold
+                        )
+                        if (sugerencia.edicionLimitada) {
+                            Text(
+                                text = "EDICIÓN LIMITADA",
+                                fontSize = 9.sp,
+                                color = Color(0xFFB9A3E6),
+                                modifier = Modifier
+                                    .border(1.dp, Color(0x55B9A3E6), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = sugerencia.nombre,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 20.sp,
+                        color = cream
+                    )
+                    val lineaMeta = listOfNotNull(
+                        sugerencia.franquicia.takeIf { it.isNotBlank() },
+                        sugerencia.linea?.takeIf { it.isNotBlank() },
+                        sugerencia.valorEstimadoMxn?.let { monto ->
+                            String.format(Locale.US, "~$%,d MXN", monto)
+                        }
+                    ).joinToString(" · ")
+                    if (lineaMeta.isNotBlank()) {
+                        Text(text = lineaMeta, fontSize = 12.sp, color = muted)
+                    }
+                    if (sugerencia.notaCuratorial.isNotBlank()) {
+                        Text(
+                            text = "“${sugerencia.notaCuratorial}”",
+                            fontFamily = FontFamily.Serif,
+                            fontStyle = FontStyle.Italic,
+                            fontSize = 13.sp,
+                            color = Color(0xFFD6CEC0)
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = { onAplicar(sugerencia) },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = gold,
+                        contentColor = Color(0xFF1A1405)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Aplicar a esta cédula", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            if (!tieneFoto) {
+                Surface(
+                    onClick = onAbrirSelectorFoto,
+                    shape = RoundedCornerShape(14.dp),
+                    color = gold.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, Color(0xFF5A4A22)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Primero toma o elige una fotografía de tu figura para analizarla visualmente →",
+                        color = gold,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+
+            if (mostrarCampoClave || sugerencia == null) {
+                if (mostrarCampoClave) {
+                    OutlinedTextField(
+                        value = claveInput,
+                        onValueChange = { claveInput = it },
+                        singleLine = true,
+                        label = { Text("Clave API Gemini (gratuita en Google AI Studio)") },
+                        placeholder = { Text("AIza...") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = cream,
+                            unfocusedTextColor = cream,
+                            focusedBorderColor = gold,
+                            unfocusedBorderColor = Color(0xFF2B281E),
+                            focusedLabelColor = gold,
+                            unfocusedLabelColor = muted
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "Obtener clave gratuita en aistudio.google.com/apikey ↗",
+                        fontSize = 11.5.sp,
+                        color = gold,
+                        modifier = Modifier.clickable {
+                            runCatching { uriHandler.openUri("https://aistudio.google.com/apikey") }
+                        }
+                    )
+                }
+
+                OutlinedTextField(
+                    value = pista,
+                    onValueChange = { pista = it },
+                    singleLine = true,
+                    label = { Text("Pista opcional o nombre para buscar ficha") },
+                    placeholder = { Text("Ej. Guts Berserk Threezero, Luffy Gear 5") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = cream,
+                        unfocusedTextColor = cream,
+                        focusedBorderColor = gold,
+                        unfocusedBorderColor = Color(0xFF2B281E),
+                        focusedLabelColor = gold,
+                        unfocusedLabelColor = muted
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                errorMensaje?.let {
+                    Text(text = it, fontSize = 12.sp, color = Color(0xFFE58A8A))
+                }
+
+                Button(
+                    onClick = { onReintentarCon(pista, claveInput.takeIf { mostrarCampoClave }) },
+                    enabled = !escaneando && (tieneFoto || pista.isNotBlank()),
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (sugerencia == null) gold else Color(0xFF231E14),
+                        contentColor = if (sugerencia == null) Color(0xFF1A1405) else gold
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    Text(
+                        text = if (escaneando) "Analizando..." else "Analizar ahora",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
         }
     }
 }

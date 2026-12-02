@@ -1,7 +1,11 @@
 package com.diego.vitther.ui.screens.home
 
+import android.app.Activity
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,18 +21,28 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -41,6 +55,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.diego.vitther.R
@@ -109,6 +125,10 @@ fun HomeScreen(
         1.0f to Color(0xFF0A0A0A)
     )
 
+    val inclinacion by rememberInclinacionVitrina()
+    var mostrarModoExhibicion by remember { mutableStateOf(false) }
+    var indiceExhibicion by remember { mutableIntStateOf(0) }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -126,7 +146,7 @@ fun HomeScreen(
                     .padding(top = 18.dp, bottom = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // 1. HEADER: Emblema VITTHER + "Tu museo, hoy."
+                // 1. HEADER: Emblema VITTHER + Botón Modo Exhibición + "Tu museo, hoy."
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -134,7 +154,31 @@ fun HomeScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    VittherLogo(size = 46.dp)
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        VittherLogo(
+                            size = 46.dp,
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                        if (estado is HomeUiState.Contenido && estado.piezas.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x9912141C))
+                                    .border(1.dp, Color(0xFF3E341D), CircleShape)
+                                    .clickable { mostrarModoExhibicion = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Fullscreen,
+                                    contentDescription = "Modo exhibición de museo",
+                                    tint = GoldLouvre,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
                     Text(
                         text = buildAnnotatedString {
                             append("Tu museo, ")
@@ -182,12 +226,17 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .width(390.dp)
                                         .height(360.dp)
+                                        .graphicsLayer {
+                                            translationX = -inclinacion.x * 14f
+                                            translationY = -inclinacion.y * 8f
+                                        }
                                 )
                                 Box(
                                     modifier = Modifier
                                         .padding(top = 14.dp)
                                         .width(anchoNicho)
                                         .height(altoNicho)
+                                        .efectoVitrina3D(inclinacion, intensidadRotacion = 5.5f)
                                 ) {
                                     NichoAgregarCard(
                                         onClick = onAgregarPieza,
@@ -251,6 +300,11 @@ fun HomeScreen(
                             val scope = rememberCoroutineScope()
                             val actual by remember { derivedStateOf { pager.currentPage } }
                             val moviendo by remember { derivedStateOf { pager.isScrollInProgress } }
+                            LaunchedEffect(actual, piezas.size) {
+                                if (piezas.isNotEmpty()) {
+                                    indiceExhibicion = actual.coerceIn(0, piezas.size - 1)
+                                }
+                            }
 
                             // 2. ESCENARIO LOUVRE: Pirámide de cristal + Carrusel de nichos arqueados + Reflejo de luz
                             Box(
@@ -263,6 +317,10 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .width(390.dp)
                                         .height(360.dp)
+                                        .graphicsLayer {
+                                            translationX = -inclinacion.x * 14f
+                                            translationY = -inclinacion.y * 8f
+                                        }
                                 )
 
                                 HorizontalPager(
@@ -281,6 +339,8 @@ fun HomeScreen(
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) { pagina ->
+                                    val esCentralFijo = pagina == actual && !moviendo
+                                    val inclinacionPagina = if (esCentralFijo) inclinacion else Offset.Zero
                                     val modifierEscala = Modifier
                                         .width(anchoNicho)
                                         .height(altoNicho)
@@ -293,19 +353,27 @@ fun HomeScreen(
                                             translationY = if (distancia < 0.25f) (-4).dp.toPx() else 0f
                                             alpha = (1f - 0.62f * distancia.coerceAtMost(1f)).coerceAtLeast(0.38f)
                                         }
+                                        .then(
+                                            if (esCentralFijo) {
+                                                Modifier.efectoVitrina3D(inclinacion, intensidadRotacion = 7.5f)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
 
                                     if (pagina < piezas.size) {
                                         val pieza = piezas[pagina]
                                         PiezaCarouselCard(
                                             foto = pieza.foto,
                                             nombre = pieza.nombre,
-                                            enabled = pagina == actual && !moviendo,
+                                            enabled = esCentralFijo,
                                             onClick = { onPiezaClick(pieza.id) },
-                                            modifier = modifierEscala
+                                            modifier = modifierEscala,
+                                            inclinacion = inclinacionPagina
                                         )
                                     } else {
                                         NichoAgregarCard(
-                                            enabled = pagina == actual && !moviendo,
+                                            enabled = esCentralFijo,
                                             onClick = onAgregarPieza,
                                             modifier = modifierEscala
                                         )
@@ -396,6 +464,253 @@ fun HomeScreen(
                                 AvisoCapsulaLouvre(dias)
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    if (mostrarModoExhibicion && estado is HomeUiState.Contenido && estado.piezas.isNotEmpty()) {
+        ModoExhibicionMuseoDialog(
+            piezas = estado.piezas,
+            inicialIdx = indiceExhibicion,
+            inclinacion = inclinacion,
+            onDismiss = { mostrarModoExhibicion = false }
+        )
+    }
+}
+
+@Composable
+private fun ModoExhibicionMuseoDialog(
+    piezas: List<PiezaHome>,
+    inicialIdx: Int,
+    inclinacion: Offset,
+    onDismiss: () -> Unit
+) {
+    val vistaActual = LocalView.current
+    DisposableEffect(vistaActual) {
+        val window = (vistaActual.context as? Activity)?.window
+        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    var indice by remember { mutableIntStateOf(inicialIdx.coerceIn(0, (piezas.size - 1).coerceAtLeast(0))) }
+    var enPausa by remember { mutableStateOf(false) }
+    val progreso = remember { Animatable(0f) }
+
+    LaunchedEffect(indice, enPausa, piezas.size) {
+        if (piezas.size <= 1) {
+            progreso.snapTo(1f)
+            return@LaunchedEffect
+        }
+        if (enPausa) {
+            progreso.snapTo(progreso.value)
+            return@LaunchedEffect
+        }
+        progreso.snapTo(0f)
+        progreso.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 8000, easing = LinearEasing)
+        )
+        indice = (indice + 1) % piezas.size
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color(0xFF090E1C),
+                        0.55f to Color(0xFF070708),
+                        1.0f to Color(0xFF050506)
+                    )
+                )
+        ) {
+            PiramideLouvreCanvas(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .width(420.dp)
+                    .height(380.dp)
+                    .graphicsLayer {
+                        translationX = -inclinacion.x * 16f
+                        translationY = -inclinacion.y * 10f
+                        alpha = 0.72f
+                    }
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "MODO EXHIBICIÓN",
+                        fontSize = 10.sp,
+                        letterSpacing = 3.2.sp,
+                        color = GoldLouvre
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (piezas.size > 1) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF141720))
+                                    .border(1.dp, PlaqueBorderGold, CircleShape)
+                                    .clickable { enPausa = !enPausa },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (enPausa) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
+                                    contentDescription = if (enPausa) "Reanudar rotación" else "Pausar rotación",
+                                    tint = GoldLouvre,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF141720))
+                                .border(1.dp, Color(0xFF332D22), CircleShape)
+                                .clickable(onClick = onDismiss),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Cerrar modo exhibición",
+                                tint = Color(0xFFF2EAD8),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                AnimatedContent(
+                    targetState = indice,
+                    transitionSpec = {
+                        (fadeIn(tween(520, easing = FastOutSlowInEasing))) togetherWith
+                            (fadeOut(tween(420)))
+                    },
+                    label = "exhibicionPieza"
+                ) { idxAnim ->
+                    val actual = piezas[idxAnim]
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        PiezaCarouselCard(
+                            foto = actual.foto,
+                            nombre = actual.nombre,
+                            enabled = false,
+                            onClick = {},
+                            modifier = Modifier
+                                .width(272.dp)
+                                .height(404.dp)
+                                .efectoVitrina3D(inclinacion, intensidadRotacion = 8.5f),
+                            inclinacion = inclinacion
+                        )
+                        Spacer(Modifier.height(22.dp))
+                        PlacaMuseoLouvre(
+                            franquicia = actual.franquicia,
+                            fabricante = actual.linea,
+                            titulo = actual.nombre,
+                            ubicacion = actual.ubicacion?.takeIf { it.isNotBlank() } ?: "En exhibición",
+                            edicionLimitada = actual.edicionLimitada,
+                            numeroEdicion = actual.numeroEdicion,
+                            onClick = {}
+                        )
+                    }
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                if (piezas.size > 1) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.68f)
+                            .height(2.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF232018))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(progreso.value.coerceIn(0f, 1f))
+                                .background(GoldLouvre)
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF141720))
+                            .border(1.dp, PlaqueBorderGold, CircleShape)
+                            .clickable(enabled = piezas.size > 1) {
+                                indice = if (indice == 0) piezas.lastIndex else indice - 1
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                            contentDescription = "Pieza anterior",
+                            tint = GoldLouvre,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Text(
+                        text = "${indice + 1} / ${piezas.size} · VITTHER",
+                        fontSize = 10.sp,
+                        letterSpacing = 2.4.sp,
+                        color = MutedLouvre
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF141720))
+                            .border(1.dp, PlaqueBorderGold, CircleShape)
+                            .clickable(enabled = piezas.size > 1) {
+                                indice = (indice + 1) % piezas.size
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = "Siguiente pieza",
+                            tint = GoldLouvre,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }

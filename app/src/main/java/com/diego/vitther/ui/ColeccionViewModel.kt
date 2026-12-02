@@ -1,5 +1,6 @@
 package com.diego.vitther.ui
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -10,6 +11,8 @@ import com.diego.vitther.VittherApp
 import com.diego.vitther.data.auth.VittherUserAccount
 import com.diego.vitther.data.local.PiezaEntity
 import com.diego.vitther.data.local.WishEntity
+import com.diego.vitther.data.remote.api.CuradorIaClient
+import com.diego.vitther.data.remote.api.SugerenciaCuradorIa
 import com.diego.vitther.data.remote.api.VittherRemoteApiClient
 import com.diego.vitther.data.remote.api.toCloudDto
 import com.diego.vitther.data.remote.dto.ColeccionCompartidaDto
@@ -20,6 +23,7 @@ import com.diego.vitther.data.repository.ResultadoSincronizacionFirebase
 import com.diego.vitther.di.AppContainer
 import com.diego.vitther.domain.EstadoPieza
 import com.diego.vitther.domain.EstadoWish
+import java.io.File
 import java.text.Normalizer
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -87,6 +91,17 @@ class ColeccionViewModel(private val container: AppContainer) : ViewModel() { //
     fun limpiarError() { _error.value = null }
     fun limpiarSugerenciasRemotas() { _sugerenciasRemotas.value = emptyList() }
     fun archivo(ruta: String?) = container.fotos.archivo(ruta)
+
+    suspend fun analizarFotoConCuradorIa(
+        context: Context,
+        fotoFile: File,
+        pistaOpcional: String? = null
+    ): Result<SugerenciaCuradorIa> = CuradorIaClient.analizarFotoFigura(
+        context = context,
+        fotoFile = fotoFile,
+        pistaOpcional = pistaOpcional,
+        catalogoRemoto = container.catalogoRemotoRepository
+    )
 
     private fun ejecutar(accion: suspend () -> Unit) {
         if (_ocupado.value) return
@@ -319,9 +334,9 @@ class ColeccionViewModel(private val container: AppContainer) : ViewModel() { //
 
         val mensajeShare = buildString {
             append("Te invito a visitar mi $tituloExposicion en VITTHER (Solo lectura).\n\n")
-            append("Abre VITTHER → Colección → Visitar colección e ingresa este código:\n")
-            append("$codigo\n\n")
-            append("Link de acceso: https://vitther.app/expo/$codigo")
+            append("Abrelo directo en Chrome/Safari o en VITTHER:\n")
+            append("https://diegohdz3.github.io/VITTHER_/?codigo=$codigo\n\n")
+            append("Código de acceso: $codigo")
         }
         onListo(codigo, mensajeShare)
     }
@@ -335,18 +350,8 @@ class ColeccionViewModel(private val container: AppContainer) : ViewModel() { //
         _exposicionInvitada.value = expo
     }
 
-    private fun extraerCodigoExposicion(entrada: String): String {
-        val limpia = entrada.trim().uppercase(Locale.US)
-        val regexCodigo = Regex("[A-Z0-9]{2,10}-[A-Z0-9]{3,8}")
-        regexCodigo.find(limpia)?.value?.let { return it }
-        if (limpia.contains("/EXPO/")) {
-            return limpia.substringAfterLast("/EXPO/")
-                .substringBefore("?")
-                .substringBefore("/")
-                .replace(Regex("[^A-Z0-9_-]"), "")
-        }
-        return limpia.replace(Regex("[^A-Z0-9_-]"), "")
-    }
+    private fun extraerCodigoExposicion(entrada: String): String =
+        parsearCodigoExposicion(entrada)
 
     fun importar(uri: Uri, resultado: (String) -> Unit) = ejecutar {
         resultado(container.fotos.importar(uri))
@@ -380,6 +385,12 @@ class ColeccionViewModel(private val container: AppContainer) : ViewModel() { //
         container.piezaRepository.destacar(pieza.id, !pieza.destacada)
         container.sincronizarEnSegundoPlano()
     }
+    fun actualizarUbicacion(piezaId: Long, nuevaUbicacion: String?) = ejecutar {
+        val actual = container.piezaRepository.obtenerPorId(piezaId) ?: return@ejecutar
+        val limpia = nuevaUbicacion?.trim()?.takeIf { it.isNotBlank() }
+        container.piezaRepository.actualizar(actual.copy(ubicacion = limpia))
+        container.sincronizarEnSegundoPlano()
+    }
     fun sellar(piezaId: Long, titulo: String, nota: String, fecha: Long, terminado: () -> Unit) = ejecutar {
         container.capsulaRepository.sellar(piezaId, titulo, nota, fecha)
         container.sincronizarEnSegundoPlano()
@@ -394,4 +405,22 @@ class ColeccionViewModel(private val container: AppContainer) : ViewModel() { //
             initializer { ColeccionViewModel((this[APPLICATION_KEY] as VittherApp).container) }
         }
     }
+}
+
+/** Extrae el código de exposición desde un código directo, parámetro `?codigo=` o ruta `/expo/`. */
+fun parsearCodigoExposicion(entrada: String): String {
+    val limpia = entrada.trim().uppercase(Locale.US)
+    val matchQuery = Regex("[?&]CODIGO=([A-Z0-9_-]+)").find(limpia)
+    if (matchQuery != null) {
+        return matchQuery.groupValues[1]
+    }
+    if (limpia.contains("/EXPO/")) {
+        return limpia.substringAfterLast("/EXPO/")
+            .substringBefore("?")
+            .substringBefore("/")
+            .replace(Regex("[^A-Z0-9_-]"), "")
+    }
+    val regexCodigo = Regex("[A-Z0-9]{2,10}-[A-Z0-9]{3,8}")
+    regexCodigo.find(limpia)?.value?.let { return it }
+    return limpia.replace(Regex("[^A-Z0-9_-]"), "")
 }
